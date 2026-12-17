@@ -220,3 +220,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# wikijs-scan 导出结果（含 Wiki 内容）
+exports/

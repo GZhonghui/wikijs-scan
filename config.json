@@ -77,7 +77,8 @@
         "prefixes": []
       },
       "options": {
-        "max_bytes": 1048576
+        "max_bytes": 1048576,
+        "max_bytes_by_extension": {}
       }
     },
     "duplicate_md5": {

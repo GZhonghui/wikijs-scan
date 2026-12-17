@@ -158,10 +158,27 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_invalid_options_are_rejected_even_for_disabled_or_unordered_cases(self):
         for enabled in (False, True):
-            raw = minimal_config("inventory")
-            raw["scans"]["resource_size"] = {"enabled": enabled, "options": {"max_bytes": True}}
-            with self.subTest(enabled=enabled), self.assertRaises(ValueError):
-                parse_config(raw)
+            for options in ({"max_bytes": True}, {"max_bytes_by_extension": {"png": True}},
+                            {"max_bytes_by_extension": {"png": 10, "PNG": 20}}):
+                raw = minimal_config("inventory")
+                raw["scans"]["resource_size"] = {"enabled": enabled, "options": options}
+                with self.subTest(enabled=enabled, options=options), self.assertRaises(ValueError):
+                    parse_config(raw)
+
+    def test_extension_size_limits_load_from_json_without_mutating_configuration(self):
+        raw = minimal_config("resource_size")
+        raw["scans"]["resource_size"]["options"] = {
+            "max_bytes": 1_048_576,
+            "max_bytes_by_extension": {"PDF": 10_485_760, "png": 524_288, "bin": 0},
+        }
+        before = deepcopy(raw)
+        config = parse_config(raw)
+        self.assertEqual(raw, before)
+        self.assertEqual(config.scans[0].options, raw["scans"]["resource_size"]["options"])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            self.assertEqual(load_config(path), config)
 
     def test_duplicate_json_keys_cannot_silently_override_configuration(self):
         nested = json.dumps(minimal_config("inventory")).replace(

@@ -110,18 +110,93 @@ class ResourceSizeTests(unittest.TestCase):
         result = resource_size.run(context(assets=[Asset("/limit.bin", 1_048_576)]), {})
         self.assertTrue(result.success)
 
-    def test_missing_or_invalid_size_never_passes_as_zero(self):
-        result = resource_size.run(context(assets=[
-            Asset("/missing.bin", None), Asset("/negative.bin", -1), Asset("/bool.bin", True),
-        ]), {})
+    def test_extension_limits_can_raise_or_lower_global_limit(self):
+        result = resource_size.run(context(
+            pages=[Page("/large.md", "large", "x" * 100)],
+            assets=[
+                Asset("/equal.pdf", 20), Asset("/large.pdf", 21),
+                Asset("/equal.png", 5), Asset("/large.png", 6),
+            ],
+        ), {"max_bytes": 10, "max_bytes_by_extension": {"pdf": 20, "png": 5}})
         self.assertFalse(result.success)
-        for path in ("/missing.bin", "/negative.bin", "/bool.bin"):
-            self.assertIn(path, result.log_text)
+        self.assertEqual(result.log_text.splitlines(), [
+            "/large.pdf：21 字节，超过阈值 20 字节",
+            "/large.png：6 字节，超过阈值 5 字节",
+        ])
+
+    def test_unconfigured_and_extensionless_files_use_global_limit(self):
+        result = resource_size.run(context(assets=[
+            Asset("/equal.bin", 10), Asset("/large.bin", 11),
+            Asset("/directory.pdf/readme", 11), Asset("/.hidden", 11),
+            Asset("/large.pdf", 11),
+        ]), {"max_bytes": 10, "max_bytes_by_extension": {"pdf": 20}})
+        self.assertFalse(result.success)
+        self.assertEqual(result.log_text.splitlines(), [
+            "/.hidden：11 字节，超过阈值 10 字节",
+            "/directory.pdf/readme：11 字节，超过阈值 10 字节",
+            "/large.bin：11 字节，超过阈值 10 字节",
+        ])
+
+    def test_extension_matching_ignores_case_and_uses_last_suffix(self):
+        result = resource_size.run(context(assets=[
+            Asset("/photo.PnG", 20), Asset("/other.png", 20),
+            Asset("/archive.tar.GZ", 30), Asset("/large.tar.gz", 31),
+        ]), {"max_bytes": 1, "max_bytes_by_extension": {"PNG": 20, "gz": 30, "tar": 2}})
+        self.assertFalse(result.success)
+        self.assertEqual(result.log_text, "/large.tar.gz：31 字节，超过阈值 30 字节")
+
+    def test_extension_override_keeps_default_global_limit_when_omitted(self):
+        result = resource_size.run(context(assets=[
+            Asset("/large.pdf", 2_097_152), Asset("/equal.bin", 1_048_576),
+            Asset("/large.bin", 1_048_577),
+        ]), {"max_bytes_by_extension": {"pdf": 2_097_152}})
+        self.assertFalse(result.success)
+        self.assertEqual(result.log_text, "/large.bin：1048577 字节，超过阈值 1048576 字节")
+
+    def test_zero_limits_allow_only_empty_files(self):
+        cases = (
+            ({"max_bytes": 10, "max_bytes_by_extension": {"bin": 0}}, "/full.bin"),
+            ({"max_bytes": 0, "max_bytes_by_extension": {"bin": 10}}, "/full.txt"),
+        )
+        for options, rejected in cases:
+            with self.subTest(options=options):
+                result = resource_size.run(context(assets=[
+                    Asset("/empty.bin", 0), Asset("/full.bin", 1),
+                    Asset("/empty.txt", 0), Asset("/full.txt", 1),
+                ]), options)
+                self.assertFalse(result.success)
+                self.assertEqual(result.log_text, f"{rejected}：1 字节，超过阈值 0 字节")
+
+    def test_missing_or_invalid_size_never_passes_as_zero(self):
+        for options in ({}, {"max_bytes_by_extension": {"bin": 100}}):
+            with self.subTest(options=options):
+                result = resource_size.run(context(assets=[
+                    Asset("/missing.bin", None), Asset("/negative.bin", -1), Asset("/bool.bin", True),
+                ]), options)
+                self.assertFalse(result.success)
+                for path in ("/missing.bin", "/negative.bin", "/bool.bin"):
+                    self.assertIn(path, result.log_text)
 
     def test_invalid_threshold_is_rejected(self):
         for value in (-1, True, 0.5, "10", None):
+            for options in ({"max_bytes": value}, {"max_bytes_by_extension": {"png": value}}):
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    resource_size.validate_options(options)
+
+    def test_extension_limits_require_an_object(self):
+        for value in (None, [], ["png"], "png", 10, True):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                resource_size.validate_options({"max_bytes": value})
+                resource_size.validate_options({"max_bytes_by_extension": value})
+
+    def test_extension_keys_must_be_single_suffixes_without_dots(self):
+        for extension in ("", ".png", "tar.gz", " png", "png ", "a/b", "a\\b", "*", 1, None):
+            with self.subTest(extension=extension), self.assertRaises(ValueError):
+                resource_size.validate_options({"max_bytes_by_extension": {extension: 10}})
+
+    def test_case_insensitive_duplicate_extension_limits_are_rejected(self):
+        for limits in ({"png": 10, "PNG": 20}, {"png": 10, "PNG": 10}):
+            with self.subTest(limits=limits), self.assertRaises(ValueError):
+                resource_size.validate_options({"max_bytes_by_extension": limits})
 
 
 class DuplicateContentTests(unittest.TestCase):

@@ -118,7 +118,7 @@ python restore_database.py /path/to/wiki-prod_db-data.tar.gz
 |---|---|---|---|
 | `inventory` | 统计目录、空目录、各后缀数量；空目录或无后缀文件失败 | 否 | — |
 | `resource_location` | 图片必须直接在 images 下，其他资源直接在 docs 下 | 是 | — |
-| `resource_size` | 资源超过 `max_bytes` 失败，默认 1,048,576 字节（1 MiB） | 否 | — |
+| `resource_size` | 资源超过对应后缀的大小上限时失败；未单独配置则使用 `max_bytes`，默认 1 MiB | 否 | — |
 | `duplicate_md5` | 多个资源的二进制内容具有相同 MD5 时失败，列出摘要和各组全部路径 | 否 | — |
 | `naming` | 页面/目录 title 等于末级名称，且名称只含 `[a-z0-9-]+` | 是 | — |
 | `forbidden_patterns` | 原始页面全文命中配置中的正则即失败 | 否 | — |
@@ -134,10 +134,29 @@ python restore_database.py /path/to/wiki-prod_db-data.tar.gz
 选项：
 
 - `resource_location.options.image_extensions`：默认 `png, svg, jpg, jpeg, gif, webp`；不带点，忽略扩展名大小写。
-- `resource_size.options.max_bytes`：正整数字节数；等于阈值允许。资源缺少有效大小时明确失败。
+- `resource_size.options.max_bytes`：全局大小上限，默认 `1048576` 字节（1 MiB）。
+- `resource_size.options.max_bytes_by_extension`：后缀名到大小上限的对象，默认 `{}`；未单独配置的后缀和无后缀资源使用 `max_bytes`。
+  键不带点号，只含英文字母或数字，匹配忽略大小写；同时配置 `png` 和 `PNG` 等重复后缀会报错。
+  按最后一个后缀匹配，例如 `archive.tar.gz` 使用 `gz` 的上限。
+  所有上限均为非负整数字节数，允许 `0`；等于上限允许，超过上限的日志会列出实际采用的阈值。
+  资源缺少有效大小时明确失败。
 - `forbidden_patterns.options.patterns`：Python 正则字符串数组，默认 `DOKU2MD_REVIEW` 与 `\[\[[\s\S]*?\]\]`。
   JSON 中反斜杠需双写，示例已在默认配置中。默认大小写敏感，扫描包含代码块和注释的原始全文，报告行列及有限预览。
 - 其他项的 `options` 为 `{}`。
+
+例如，将 `resource_size` 的 `options` 设置为：
+
+```json
+{
+  "max_bytes": 1048576,
+  "max_bytes_by_extension": {
+    "pdf": 10485760,
+    "png": 524288
+  }
+}
+```
+
+此时 PDF 上限为 10 MiB，PNG 上限为 512 KiB，其余资源仍使用 1 MiB 上限。
 
 `duplicate_md5` 按资源二进制内容计算 MD5 并判重。
 相同 MD5 的资源作为疑似重复项报告；同样大小但 MD5 不同的资源通过此项检查。

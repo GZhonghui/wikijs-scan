@@ -1,19 +1,15 @@
 """tools/ 下各工具的公共部分：读取配置、只读加载快照，并把快照映射为文件树。
 
-工具按 Wiki.js 3.5.0 编写。从项目根目录的 config.json 读取 global.database，经
-wikijs_scan.database 只读加载一次快照；不修改数据库，也不运行任何 scan。
-复用这个加载器，是因为它读取的内容在 3.5.0 中与 3.0.2 完全相同（已对照 3.5.0 源码与迁移确认）：
-- sites/pages/tree/assets 中用到的列名和类型没有变化；3.5.0 新增的 pages.isEditLocked 与工具无关。
-- tree.folderPath 是逐级 UTF-8 十六进制编码的 ltree，根目录条目为空 ltree（encodeTreeLabel）。
-- 页面和资源与各自的 tree 行共用 id；新建页面、资源或目录时会显式创建全部祖先目录。
-- Markdown 页面（含可视化编辑器写的页面）的 contentType 都是 markdown；资源内容由数据库存储目标写入 assets.data。
-加载器若改为只适配扫描需要的版本，工具须重新核对。
+工具与扫描一样按 Wiki.js 3.5.0 编写。从项目根目录的 config.json 读取 global.database，
+经扫描共用的 wikijs_scan.database 只读加载一次快照（3.5.0 的读取依据见该模块）；
+不修改数据库，也不运行任何 scan。
 
 文件树路径与扫描器的逻辑路径一致：页面为数据库路径加 .md，资源保留原文件名，目录以 / 结尾，
 根目录 / 不算目录。这与 3.5.0 磁盘/git 存储目标的布局相同（pageRelPath 为 <path>.md，
 assetRelPath 为 <目录>/<文件名>），只是不加站点/语言前缀，也不把 home 映射为 README。
 页面文件内容是 pages.content 原文的 UTF-8 编码，不像存储目标那样添加 YAML front matter；
-资源文件内容是 assets.data 的原始字节。live notes 的图片是普通资源，位于隐藏目录 /n/，同样列出和导出。
+资源文件内容是 assets.data 的原始字节。本 wiki 禁用 live notes；若出现其图片（隐藏目录 /n/ 下的普通资源），
+同样列出和导出。
 数据库中每级目录都有显式记录；这里仍补全文件与目录的全部祖先目录，保证没有条目从树中丢失。
 
 依据（Wiki.js 3.5.0）：

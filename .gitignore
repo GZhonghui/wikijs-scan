@@ -223,3 +223,6 @@ __marimo__/
 
 # wikijs-scan 导出结果（含 Wiki 内容）
 exports/
+
+# wikijs-scan 扫描日志（含页面路径与正文片段）
+logs/

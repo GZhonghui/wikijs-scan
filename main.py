@@ -36,7 +36,7 @@ def run_project(project_directory: Path, stdout: TextIO, stderr: TextIO) -> int:
                 from wikijs_scan.database import load_snapshot
                 from wikijs_scan.runner import run_scans, timestamp
 
-                log.write(f"wikijs-scan · Wiki.js 3.0.2\n开始时间：{timestamp()}\n")
+                log.write(f"wikijs-scan · Wiki.js 3.5.0\n开始时间：{timestamp()}\n")
                 configuration = load_config(project_directory / "config.json")
                 password = configuration.database["password"]
                 snapshot = load_snapshot(configuration.database)
@@ -65,7 +65,7 @@ def run_project(project_directory: Path, stdout: TextIO, stderr: TextIO) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="按 config.json 扫描 Wiki.js 3.0.2 数据库")
+    parser = argparse.ArgumentParser(description="按 config.json 扫描 Wiki.js 3.5.0 数据库")
     parser.parse_args(argv)
     return run_project(PROJECT_DIRECTORY, sys.stdout, sys.stderr)
 

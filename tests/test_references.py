@@ -228,6 +228,73 @@ class MarkdownTests(unittest.TestCase):
         self.assertEqual(parse_markdown("[x] [real](/new)\n", parser).references,
                          (Reference("/new", 1),))
 
+    def test_yaml_props_right_after_block_opener_are_not_content(self):
+        # Wiki.js 3.5.0：打开标记下一行的 --- … --- 是 block 属性，不渲染为正文。
+        parsed = parse_markdown('''::block-tab
+---
+title: "[属性](/skip)"
+---
+[正文](/keep)
+::
+''')
+        self.assertEqual(parsed.references, (Reference("/keep", 5, "link", True),))
+
+    def test_dashes_elsewhere_in_block_are_markdown_not_props(self):
+        for body in ("\n---\n[a](/one)\n---\n", "intro\n---\n[a](/one)\n---\n", "---\n[a](/one)\n"):
+            with self.subTest(body=body):
+                parsed = parse_markdown(f"::block-tab\n{body}::\n---\n")
+                self.assertEqual([ref.href for ref in parsed.references], ["/one"])
+
+    def test_grid_and_gallery_data_start_after_props(self):
+        parsed = parse_markdown('''::block-links-grid
+---
+maxWidth: 360px
+---
+- url: /a
+::
+::block-gallery
+---
+height: 200
+---
+```text
+/b.png
+```
+::
+''')
+        self.assertFalse(parsed.issues)
+        self.assertEqual(parsed.references, (Reference("/a", 5, "grid", True),
+                                            Reference("/b.png", 12, "gallery", True)))
+
+    def test_sized_images_follow_wikijs_imsize(self):
+        # 编辑器调整图片大小后写出的 =WxH 后缀；宽或高可省略，标题写在尺寸之前。
+        parsed = parse_markdown('''![a](/images/a.png =100x200)
+![b](/images/b.png =100x) ![c](/images/c.png =x50%)
+![d](/images/d.png "标题" =50%x)
+[![e](/images/e.png =10x10)](/page)
+::block-gallery
+![f](/_files/images/f.png =300x)
+::
+''')
+        self.assertFalse(parsed.issues)
+        self.assertEqual([(ref.href, ref.line, ref.kind) for ref in parsed.references], [
+            ("/images/a.png", 1, "image"), ("/images/b.png", 2, "image"), ("/images/c.png", 2, "image"),
+            ("/images/d.png", 3, "image"), ("/page", 4, "link"), ("/images/e.png", 4, "image"),
+            ("/_files/images/f.png", 6, "gallery"),
+        ])
+
+    def test_malformed_sizes_are_not_images_like_wikijs(self):
+        # 尺寸前没有空格时属于地址本身；尺寸非法或前面是换行时整体不是图片。
+        self.assertEqual(parse_markdown("![a](/a.png=100x200)").references,
+                         (Reference("/a.png=100x200", 1, "image"),))
+        for source in ("![a](/a.png =abc)", "![a](/a.png =100)", "![a](/a.png\n=100x200)",
+                       "![a](/a.png =100x200 \"标题在后\")"):
+            with self.subTest(source=source):
+                self.assertEqual(parse_markdown(source).references, ())
+
+    def test_reference_images_stay_excluded_with_sized_rule(self):
+        parsed = parse_markdown("![a][img] ![b](/b.png =1x1)\n\n[img]: /skip.png\n")
+        self.assertEqual(parsed.references, (Reference("/b.png", 1, "image"),))
+
     def test_bom_windows_newlines_and_frontmatter_end_marker(self):
         parsed = parse_markdown("\ufeff---\r\ntitle: '[忽略](/ignored)'\r\n...\r\n[正文](/real.md)\r\n")
         self.assertEqual(parsed.references, (Reference("/real.md", 4),))

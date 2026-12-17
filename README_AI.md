@@ -1,6 +1,6 @@
 # README (AI)
 
-面向个人写作规范的 **Wiki.js 3.0.2 数据库扫描工具**。
+面向个人写作规范的 **Wiki.js 3.5.0 数据库扫描工具**。
 只读加载页面原始 Markdown、目录、资源元数据及资源二进制内容；扫描本身不导出文件树，导出由 `tools/` 中的独立工具完成。
 各 scan 独立返回结果，由入口按配置顺序执行并统一写日志。
 
@@ -19,7 +19,7 @@ python -m pip install -r requirements.txt
 `global.database.schema` 默认是 `wiki`，须与原 Wiki.js 配置的 `db.schema` 一致。
 `dbname` 是数据库名，`schema` 是该数据库内存放表的命名空间，两者可以不同。
 例如原库的表在 `public` 下，就将 `schema` 改为 `public`；自定义名称按原样填写。
-这个默认值对应 [Wiki.js 3.0.2 的示例配置](https://github.com/requarks/wiki/blob/3.0.2/config.sample.yml#L16-L23)。
+这个默认值对应 [Wiki.js 3.5.0 的示例配置](https://github.com/requarks/wiki/blob/3.5.0/config.sample.yml#L16-L24)。
 
 同一台机器上使用本工具恢复的数据库时，连接配置示例为：
 
@@ -89,19 +89,9 @@ python restore_database.py /path/to/wiki-prod_db-data.tar.gz
 快照加载与扫描相同：一次只读事务，包含全部资源二进制内容，前提不满足时同样明确失败。
 脚本可以从任意工作目录运行。退出码：`0` 成功，`2` 配置、连接或 I/O 失败，`130` 被中断。
 
-工具按 **Wiki.js 3.5.0** 编写；扫描代码仍按 3.0.2 编写，暂不更新。
-工具复用扫描的数据库加载器，因为它读取的内容在两个版本间没有变化。已对照 3.5.0 源码与迁移确认：
-
-- `sites`、`pages`、`tree`、`assets` 中用到的列名与类型不变；3.5.0 新增的 `pages.isEditLocked` 与工具无关。
-- `tree.folderPath` 仍是逐级 UTF-8 十六进制编码的 ltree，根目录条目为空 ltree；页面、资源与各自的 tree 行共用 id。
-- 新建页面、资源或目录时会显式创建全部祖先目录；Markdown 页面（含可视化编辑器写的页面）的 `contentType` 都是 `markdown`。
-- 资源内容由数据库存储目标写入 `assets.data`。
-
-另外，在由 3.5.0 全部 45 个迁移建出的 PG18 数据库上实际运行过两个工具。
-如果以后扫描的加载器改成只适配扫描所用的版本，需要重新核对工具。
-依据：[schema](https://github.com/requarks/wiki/blob/3.5.0/backend/db/schema.ts)、
-[目录编码](https://github.com/requarks/wiki/blob/3.5.0/backend/helpers/common.ts)、
-[存储布局](https://github.com/requarks/wiki/blob/3.5.0/backend/helpers/storageFiles.ts)。
+工具与扫描一样按 **Wiki.js 3.5.0** 编写，共用同一个数据库加载器（3.5.0 的读取依据见“数据与边界”）。
+两个工具已在由 3.5.0 全部 45 个迁移建出的 PG18 数据库上实际运行过。
+导出布局依据：[存储布局](https://github.com/requarks/wiki/blob/3.5.0/backend/helpers/storageFiles.ts)。
 
 ### 列出文件树
 
@@ -122,7 +112,7 @@ python tools/list_tree.py > tree.txt
 
 页面字节是 `pages.content` 的 UTF-8 编码，与导出的 `.md` 文件逐字节相同；资源字节是 `assets.data` 的原始内容。
 同一目录内按名称排序，目录 `a/` 与同名页面 `a.md` 相邻。
-live notes 的图片是普通资源，位于 3.5.0 的隐藏目录 `/n/`，文件管理器中看不到，但会照常列出和导出。
+本 wiki 禁用 live notes（见 `PLAN.md`），正常不会有 `/n/`；若出现，其中的图片作为普通资源照常列出和导出。
 
 ### 导出内容
 
@@ -244,9 +234,14 @@ python tools/export_wiki.py -o /path/to/wiki.zip
 
 只解析四类来源：Markdown `[]()`、`![]()`、`block-gallery` 和 `block-links-grid` 的 `url`。
 普通代码块、行内代码、注释、HTML 属性、引用式链接和自动链接不参与提取。
+图片按 Wiki.js 的 `markdown-it-imsize` 支持尺寸后缀 `![alt](/a.png =100x200)`，宽或高可省略其一，标题写在尺寸之前；
+编辑器调整图片大小时会写出这种形式。尺寸前没有空格时（`/a.png=100x200`）后缀属于地址本身，与 Wiki.js 一致。
 gallery/grid 内的数据代码块必须解析；优先使用首个代码块，支持 fenced 与缩进形式。
 grid 使用安全 YAML 解析，非空但格式错误、不是列表或缺少字符串 `url` 都会报错。
 空 grid 或空列表表示没有引用。暂不扫描 grid 的其他资源字段。
+block 打开标记的下一行若恰好是 `---`，到容器内下一个 `---` 为止是 MDC 的 YAML 属性，不属于正文，其中内容不产生引用；
+links-grid 没有代码块时也从属性之后读取 YAML。与 Wiki.js 3.5.0 一致，属性只在这个位置识别，
+容器内其他位置的 `---` 仍按 Markdown 解析（3.0.2 会把容器内任意位置的 `---` 当作属性）。
 
 路径遵循本项目的个人规范：
 
@@ -288,10 +283,40 @@ MD5 判重仅包含数据库中实际登记为 `asset` 的资源；页面不参�
 该工具以数据库中的完整资源内容为数据来源，不访问文件缓存或外部存储，
 也不扫描页面历史、权限可见性或 HTML 编辑器内容。Markdown lint 按方案暂不实现。
 
-实现依据：[数据库 schema](https://github.com/requarks/wiki/blob/3.0.2/backend/db/schema.ts)、
-[目录编码](https://github.com/requarks/wiki/blob/3.0.2/backend/helpers/common.ts)、
-[gallery](https://github.com/requarks/wiki/blob/3.0.2/blocks/block-gallery/component.js)、
-[links-grid](https://github.com/requarks/wiki/blob/3.0.2/blocks/block-links-grid/component.js)。
+已对照 Wiki.js 3.5.0 的源码与迁移确认：
+
+- 上述四张表中用到的列名与类型与 3.0.2 相同；3.5.0 新增的 `pages.isEditLocked` 与扫描无关。
+- `tree.folderPath` 是逐级 UTF-8 十六进制编码的 ltree，根目录条目为空 ltree；页面、资源与各自的 tree 行共用 id。
+- 新建页面、资源或目录时会显式创建全部祖先目录；Markdown 页面（含可视化编辑器写的页面）的 `contentType` 都是 `markdown`。
+- `assets.data` 只在数据库是该类文件的存储目标时写入，其他存储目标下为 `NULL`，此时快照加载失败。
+- 3.5.0 要求 PostgreSQL 17 及以上；恢复使用的 PG18 镜像满足要求。
+- gallery、links-grid 组件以及 `markdown-it` 15.0.3、`markdown-it-mdc` 0.2.12 与 3.0.2 相同；
+  渲染器中影响引用提取的变化只有上面的 YAML 属性位置。`markdown-it-imsize` 两版相同，尺寸语法已与其 JS 实现逐例对照。
+  新增的简写引用式链接、裸 URL 反斜杠处理不影响提取，因为引用式链接和自动链接本就不提取。
+- 本 wiki 禁用 live notes（见 `PLAN.md`），正常不会有其图片。3.5.0 把它们存为隐藏目录 `/n/` 下的普通资源；
+  若出现，扫描不作特殊处理，会按资源位置、入链等规则照常报告。
+
+### 与 Wiki.js 3.5.0 渲染的已知差异
+
+以下两处与 Wiki.js 3.5.0 的实际渲染不同，在 3.0.2 时已经存在。
+2026-12-17 决定暂不修改：当前目标只是兼容 3.5.0。除非某个扫描结果确实由它们导致，否则不要顺手修复。
+
+1. **开头的 `---…---` 按 front matter 跳过。** Wiki.js 3.5.0 的渲染器和 `markdown-it-mdc` 都不处理 front matter，
+   `pages.content` 正常也不含 front matter（只有磁盘/git 存储写出的文件才有）。
+   因此这一段在 Wiki.js 中作为正文渲染，其中的链接是真实链接，扫描却不提取。
+   修复方式：去掉 `parse_markdown` 中的 front matter 跳过（保留 BOM 与换行统一），并调整相关测试。
+2. **以链接开头的脚注定义被漏掉。** `[^1]: [来源](/x)` 被 CommonMark 解析为引用式链接定义，`/x` 不提取；
+   `[^1]: 见 [来源](/x)` 不受影响。Wiki.js 启用了 `markdown-it-footnote`，会把它渲染为链接。
+   修复方式：引入 `mdit-py-plugins` 的脚注规则（0.8.0 兼容 `markdown-it-py` 4.x），需要新增依赖。
+
+已核对、没有差异：站点默认 `allowHTML: true`，与扫描的 HTML 设定一致；
+`markdown-it-expand-tabs` 只在显示代码块时展开 Tab，不影响解析。
+
+实现依据：[数据库 schema](https://github.com/requarks/wiki/blob/3.5.0/backend/db/schema.ts)、
+[目录编码](https://github.com/requarks/wiki/blob/3.5.0/backend/helpers/common.ts)、
+[渲染器](https://github.com/requarks/wiki/blob/3.5.0/frontend/src/renderers/markdown.js)、
+[gallery](https://github.com/requarks/wiki/blob/3.5.0/blocks/block-gallery/component.js)、
+[links-grid](https://github.com/requarks/wiki/blob/3.5.0/blocks/block-links-grid/component.js)。
 正文提取参考该版本的渲染行为，路径规范以本项目定义为准。
 
 ## 结构与扩展
@@ -302,7 +327,11 @@ MD5 判重仅包含数据库中实际登记为 `asset` 的资源；页面不参�
 ├── restore_database.py
 ├── config.json
 ├── requirements.txt
-├── README.md
+├── README.md                   # 给人看的简介
+├── README_AI.md                # 本文件
+├── AGENTS.md                   # AI Agent 的仓库约定（文档归属）
+├── CLAUDE.md                   # 只导入 AGENTS.md，供 Claude Code 自动加载
+├── PLAN.md                     # 需求方案，AI 不编辑
 ├── DESIGN.md
 ├── wikijs_scan/
 │   ├── models.py / database.py / filtering.py
@@ -346,3 +375,10 @@ python tests/integration_postgres.py
 `wiki` 与自定义 schema、允许读取资源 `data` 但禁止读取 `preview` 的账号权限、
 全部 scan、停库备份与恢复后的快照一致性。
 结束后清理本次测试资源；不使用 `config.json` 中的数据库连接，不接触已有数据库。
+
+Wiki.js 3.5.0 兼容性于 2026-12-17 手动验证，未纳入自动测试：
+
+- 在 PG18 中依次执行 Wiki.js 3.5.0 自带的全部 45 个迁移，得到真实 schema，再按 3.5.0 的写入方式填入数据。
+  `main.py` 的 12 项全部通过，`tools/` 的两个工具输出正确。
+- 数据中包含紧跟 block 打开标记的 YAML 属性，属性里放了一个指向不存在页面的链接；改动前的解析器会误报 `reference_targets`。
+- 图片尺寸语法用 `markdown-it` 15.0.3 加 Wiki.js 的 imsize 模块逐例对照 28 个用例，结果与 Python 实现一致。
